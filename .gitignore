@@ -40,3 +40,6 @@ data/*.parquet
 *.user
 Thumbs.db
 .DS_Store
+
+# ---- Local-only session notes ----
+STATE.md
