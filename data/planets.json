@@ -2,6 +2,313 @@
   "version": 1,
   "planets": [
     {
+      "name": "TOI-201 c",
+      "hostname": "TOI-201",
+      "classification": "terrestrial",
+      "gaseous_blend": 0.0,
+      "confidence": 0.95,
+      "radius_earth": 10.4,
+      "distance_pc": 113.825,
+      "orbit_smax_au": 4.37,
+      "seed": 2994586797,
+      "star": {
+        "teff_K": 6423.0,
+        "color_linear_rgb": [
+          1.0,
+          0.9816,
+          0.9395
+        ],
+        "radius_solar": 1.31,
+        "mass_solar": 1.32,
+        "luminosity_relative": 2.609997,
+        "spectype": "F"
+      },
+      "atmosphere": {
+        "present": true,
+        "color_linear_rgb": [
+          0.6228,
+          0.7685,
+          0.95
+        ],
+        "thickness_rel": 0.11,
+        "density": 1.6
+      },
+      "clouds": {
+        "coverage": 0.4,
+        "opacity": 0.7672,
+        "color_rgb": [
+          0.95,
+          0.96,
+          0.98
+        ],
+        "reflectivity": 0.7
+      },
+      "surface": {
+        "land_fraction": 0.3702,
+        "ice_fraction": 0.0637,
+        "land_color_rgb": [
+          0.32,
+          0.26,
+          0.2
+        ],
+        "land_variation": 0.396,
+        "water_color_rgb": [
+          0.08,
+          0.28,
+          0.55
+        ],
+        "ice_color_rgb": [
+          0.92,
+          0.95,
+          0.98
+        ],
+        "noise_scale": 2.0,
+        "noise_octaves": 7,
+        "density_used": true
+      },
+      "gas": null,
+      "provenance": {
+        "source": "NASA Exoplanet Archive PS",
+        "fetched_at": "2026-05-28T21:37:34+00:00",
+        "nulls": [
+          "pl_eqt"
+        ]
+      }
+    },
+    {
+      "name": "2MASS J0249-0557 c",
+      "hostname": "2MASS J0249-0557 A",
+      "classification": "terrestrial",
+      "gaseous_blend": 0.0,
+      "confidence": 0.95,
+      "radius_earth": 17.37392009,
+      "distance_pc": 66.0613,
+      "orbit_smax_au": 1950.0,
+      "seed": 3448999825,
+      "star": {
+        "teff_K": null,
+        "color_linear_rgb": [
+          1.0,
+          0.42,
+          0.18
+        ],
+        "radius_solar": null,
+        "mass_solar": 0.046,
+        "luminosity_relative": 0.00257,
+        "spectype": "M6 V"
+      },
+      "atmosphere": {
+        "present": false,
+        "color_linear_rgb": [
+          0.55,
+          0.2,
+          0.1
+        ],
+        "thickness_rel": 0.0,
+        "density": 0.0
+      },
+      "clouds": {
+        "coverage": 0.0,
+        "opacity": 0.0,
+        "color_rgb": [
+          0.88,
+          0.88,
+          0.92
+        ],
+        "reflectivity": 0.85
+      },
+      "surface": {
+        "land_fraction": 0.6067,
+        "ice_fraction": 0.0,
+        "land_color_rgb": [
+          0.2968,
+          0.2207,
+          0.1851
+        ],
+        "land_variation": 0.3,
+        "water_color_rgb": [
+          1.0,
+          0.45,
+          0.1
+        ],
+        "ice_color_rgb": [
+          0.4,
+          0.2,
+          0.12
+        ],
+        "noise_scale": 2.0,
+        "noise_octaves": 7,
+        "density_used": true
+      },
+      "gas": null,
+      "provenance": {
+        "source": "NASA Exoplanet Archive PS",
+        "fetched_at": "2026-05-28T21:37:34+00:00",
+        "nulls": [
+          "st_teff",
+          "st_met"
+        ]
+      }
+    },
+    {
+      "name": "TOI-5238 b",
+      "hostname": "TOI-5238",
+      "classification": "gaseous",
+      "gaseous_blend": 1.0,
+      "confidence": 0.7,
+      "radius_earth": 5.22,
+      "distance_pc": 290.646,
+      "orbit_smax_au": null,
+      "seed": 2790595285,
+      "star": {
+        "teff_K": 5631.0,
+        "color_linear_rgb": [
+          1.0,
+          0.87,
+          0.7622
+        ],
+        "radius_solar": 1.02283,
+        "mass_solar": 1.0,
+        "luminosity_relative": 0.947654,
+        "spectype": null
+      },
+      "atmosphere": {
+        "present": true,
+        "color_linear_rgb": [
+          0.779,
+          0.4672,
+          0.3027
+        ],
+        "thickness_rel": 0.12,
+        "density": 1.2
+      },
+      "clouds": {
+        "coverage": 0.4,
+        "opacity": 0.7,
+        "color_rgb": [
+          0.8,
+          0.78,
+          0.65
+        ],
+        "reflectivity": 0.45
+      },
+      "surface": null,
+      "gas": {
+        "band_color_a_rgb": [
+          0.4645,
+          0.2145,
+          0.1563
+        ],
+        "band_color_b_rgb": [
+          0.8527,
+          0.5672,
+          0.3527
+        ],
+        "band_count": 6,
+        "turbulence": 0.6733
+      },
+      "provenance": {
+        "source": "NASA Exoplanet Archive PS",
+        "fetched_at": "2026-05-28T21:37:34+00:00",
+        "nulls": [
+          "pl_masse",
+          "pl_dens",
+          "st_spectype",
+          "st_met"
+        ]
+      }
+    },
+    {
+      "name": "HD 231701 b",
+      "hostname": "HD 231701",
+      "classification": "unknown",
+      "gaseous_blend": 0.0,
+      "confidence": 0.0,
+      "radius_earth": null,
+      "distance_pc": 108.877,
+      "orbit_smax_au": 0.567,
+      "seed": 3355346645,
+      "star": {
+        "teff_K": 6101.0,
+        "color_linear_rgb": [
+          1.0,
+          0.937,
+          0.8682
+        ],
+        "radius_solar": 1.53,
+        "mass_solar": 1.21,
+        "luminosity_relative": 2.951209,
+        "spectype": "F8 V"
+      },
+      "atmosphere": {
+        "present": true,
+        "color_linear_rgb": [
+          0.6228,
+          0.7685,
+          0.95
+        ],
+        "thickness_rel": 0.05,
+        "density": 1.0
+      },
+      "clouds": {
+        "coverage": 0.4,
+        "opacity": 0.714,
+        "color_rgb": [
+          0.95,
+          0.96,
+          0.98
+        ],
+        "reflectivity": 0.7
+      },
+      "surface": {
+        "land_fraction": 0.5831,
+        "ice_fraction": 0.0905,
+        "land_color_rgb": [
+          0.42,
+          0.32,
+          0.22
+        ],
+        "land_variation": 0.32,
+        "water_color_rgb": [
+          0.08,
+          0.28,
+          0.55
+        ],
+        "ice_color_rgb": [
+          0.92,
+          0.95,
+          0.98
+        ],
+        "noise_scale": 2.0,
+        "noise_octaves": 7,
+        "density_used": false
+      },
+      "gas": {
+        "band_color_a_rgb": [
+          0.3,
+          0.5,
+          0.7
+        ],
+        "band_color_b_rgb": [
+          0.65,
+          0.8,
+          0.92
+        ],
+        "band_count": 10,
+        "turbulence": 0.2056
+      },
+      "provenance": {
+        "source": "NASA Exoplanet Archive PS",
+        "fetched_at": "2026-05-28T21:37:34+00:00",
+        "nulls": [
+          "pl_rade",
+          "pl_masse",
+          "pl_dens",
+          "pl_eqt"
+        ]
+      }
+    },
+    {
       "name": "TOI-4311 b",
       "hostname": "TOI-4311",
       "classification": "terrestrial",
@@ -143,81 +450,6 @@
         "source": "NASA Exoplanet Archive PS",
         "fetched_at": "2026-05-28T21:37:34+00:00",
         "nulls": []
-      }
-    },
-    {
-      "name": "2MASS J0249-0557 c",
-      "hostname": "2MASS J0249-0557 A",
-      "classification": "terrestrial",
-      "gaseous_blend": 0.0,
-      "confidence": 0.95,
-      "radius_earth": 17.37392009,
-      "distance_pc": 66.0613,
-      "orbit_smax_au": 1950.0,
-      "seed": 3448999825,
-      "star": {
-        "teff_K": null,
-        "color_linear_rgb": [
-          1.0,
-          0.42,
-          0.18
-        ],
-        "radius_solar": null,
-        "mass_solar": 0.046,
-        "luminosity_relative": 0.00257,
-        "spectype": "M6 V"
-      },
-      "atmosphere": {
-        "present": false,
-        "color_linear_rgb": [
-          0.55,
-          0.2,
-          0.1
-        ],
-        "thickness_rel": 0.0,
-        "density": 0.0
-      },
-      "clouds": {
-        "coverage": 0.0,
-        "opacity": 0.0,
-        "color_rgb": [
-          0.88,
-          0.88,
-          0.92
-        ],
-        "reflectivity": 0.85
-      },
-      "surface": {
-        "land_fraction": 0.6067,
-        "ice_fraction": 0.0,
-        "land_color_rgb": [
-          0.2968,
-          0.2207,
-          0.1851
-        ],
-        "land_variation": 0.3,
-        "water_color_rgb": [
-          1.0,
-          0.45,
-          0.1
-        ],
-        "ice_color_rgb": [
-          0.4,
-          0.2,
-          0.12
-        ],
-        "noise_scale": 2.0,
-        "noise_octaves": 7,
-        "density_used": true
-      },
-      "gas": null,
-      "provenance": {
-        "source": "NASA Exoplanet Archive PS",
-        "fetched_at": "2026-05-28T21:37:34+00:00",
-        "nulls": [
-          "st_teff",
-          "st_met"
-        ]
       }
     },
     {
@@ -514,80 +746,6 @@
       }
     },
     {
-      "name": "TOI-201 c",
-      "hostname": "TOI-201",
-      "classification": "terrestrial",
-      "gaseous_blend": 0.0,
-      "confidence": 0.95,
-      "radius_earth": 10.4,
-      "distance_pc": 113.825,
-      "orbit_smax_au": 4.37,
-      "seed": 2994586797,
-      "star": {
-        "teff_K": 6423.0,
-        "color_linear_rgb": [
-          1.0,
-          0.9816,
-          0.9395
-        ],
-        "radius_solar": 1.31,
-        "mass_solar": 1.32,
-        "luminosity_relative": 2.609997,
-        "spectype": "F"
-      },
-      "atmosphere": {
-        "present": true,
-        "color_linear_rgb": [
-          0.6228,
-          0.7685,
-          0.95
-        ],
-        "thickness_rel": 0.11,
-        "density": 1.6
-      },
-      "clouds": {
-        "coverage": 0.4,
-        "opacity": 0.7672,
-        "color_rgb": [
-          0.95,
-          0.96,
-          0.98
-        ],
-        "reflectivity": 0.7
-      },
-      "surface": {
-        "land_fraction": 0.3702,
-        "ice_fraction": 0.0637,
-        "land_color_rgb": [
-          0.32,
-          0.26,
-          0.2
-        ],
-        "land_variation": 0.396,
-        "water_color_rgb": [
-          0.08,
-          0.28,
-          0.55
-        ],
-        "ice_color_rgb": [
-          0.92,
-          0.95,
-          0.98
-        ],
-        "noise_scale": 2.0,
-        "noise_octaves": 7,
-        "density_used": true
-      },
-      "gas": null,
-      "provenance": {
-        "source": "NASA Exoplanet Archive PS",
-        "fetched_at": "2026-05-28T21:37:34+00:00",
-        "nulls": [
-          "pl_eqt"
-        ]
-      }
-    },
-    {
       "name": "HD 260655 b",
       "hostname": "HD 260655",
       "classification": "terrestrial",
@@ -729,96 +887,6 @@
         "source": "NASA Exoplanet Archive PS",
         "fetched_at": "2026-05-28T21:37:34+00:00",
         "nulls": []
-      }
-    },
-    {
-      "name": "HD 231701 b",
-      "hostname": "HD 231701",
-      "classification": "unknown",
-      "gaseous_blend": 0.0,
-      "confidence": 0.0,
-      "radius_earth": null,
-      "distance_pc": 108.877,
-      "orbit_smax_au": 0.567,
-      "seed": 3355346645,
-      "star": {
-        "teff_K": 6101.0,
-        "color_linear_rgb": [
-          1.0,
-          0.937,
-          0.8682
-        ],
-        "radius_solar": 1.53,
-        "mass_solar": 1.21,
-        "luminosity_relative": 2.951209,
-        "spectype": "F8 V"
-      },
-      "atmosphere": {
-        "present": true,
-        "color_linear_rgb": [
-          0.6228,
-          0.7685,
-          0.95
-        ],
-        "thickness_rel": 0.05,
-        "density": 1.0
-      },
-      "clouds": {
-        "coverage": 0.4,
-        "opacity": 0.714,
-        "color_rgb": [
-          0.95,
-          0.96,
-          0.98
-        ],
-        "reflectivity": 0.7
-      },
-      "surface": {
-        "land_fraction": 0.5831,
-        "ice_fraction": 0.0905,
-        "land_color_rgb": [
-          0.42,
-          0.32,
-          0.22
-        ],
-        "land_variation": 0.32,
-        "water_color_rgb": [
-          0.08,
-          0.28,
-          0.55
-        ],
-        "ice_color_rgb": [
-          0.92,
-          0.95,
-          0.98
-        ],
-        "noise_scale": 2.0,
-        "noise_octaves": 7,
-        "density_used": false
-      },
-      "gas": {
-        "band_color_a_rgb": [
-          0.3,
-          0.5,
-          0.7
-        ],
-        "band_color_b_rgb": [
-          0.65,
-          0.8,
-          0.92
-        ],
-        "band_count": 10,
-        "turbulence": 0.2056
-      },
-      "provenance": {
-        "source": "NASA Exoplanet Archive PS",
-        "fetched_at": "2026-05-28T21:37:34+00:00",
-        "nulls": [
-          "pl_rade",
-          "pl_masse",
-          "pl_dens",
-          "pl_eqt"
-        ]
       }
     },
     {
@@ -1057,74 +1125,6 @@
           "pl_masse",
           "pl_dens",
           "st_spectype"
-        ]
-      }
-    },
-    {
-      "name": "TOI-5238 b",
-      "hostname": "TOI-5238",
-      "classification": "gaseous",
-      "gaseous_blend": 1.0,
-      "confidence": 0.7,
-      "radius_earth": 5.22,
-      "distance_pc": 290.646,
-      "orbit_smax_au": null,
-      "seed": 2790595285,
-      "star": {
-        "teff_K": 5631.0,
-        "color_linear_rgb": [
-          1.0,
-          0.87,
-          0.7622
-        ],
-        "radius_solar": 1.02283,
-        "mass_solar": 1.0,
-        "luminosity_relative": 0.947654,
-        "spectype": null
-      },
-      "atmosphere": {
-        "present": true,
-        "color_linear_rgb": [
-          0.779,
-          0.4672,
-          0.3027
-        ],
-        "thickness_rel": 0.12,
-        "density": 1.2
-      },
-      "clouds": {
-        "coverage": 0.4,
-        "opacity": 0.7,
-        "color_rgb": [
-          0.8,
-          0.78,
-          0.65
-        ],
-        "reflectivity": 0.45
-      },
-      "surface": null,
-      "gas": {
-        "band_color_a_rgb": [
-          0.4645,
-          0.2145,
-          0.1563
-        ],
-        "band_color_b_rgb": [
-          0.8527,
-          0.5672,
-          0.3527
-        ],
-        "band_count": 6,
-        "turbulence": 0.6733
-      },
-      "provenance": {
-        "source": "NASA Exoplanet Archive PS",
-        "fetched_at": "2026-05-28T21:37:34+00:00",
-        "nulls": [
-          "pl_masse",
-          "pl_dens",
-          "st_spectype",
-          "st_met"
         ]
       }
     },
