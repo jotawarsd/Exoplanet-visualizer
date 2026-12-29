@@ -1,5 +1,5 @@
 var canvas = null;
-var bFullscreen = false;
+var bFullscreen = true;
 
 var canvas_original_width;
 var canvas_original_height;
@@ -34,8 +34,8 @@ let depthTexture = null;
 var numIndices_sphere = 0;
 
 //lighting related variables
-var bLight = false;
-var bAtmosphere = false;    //'C' toggles the atmosphere shell (and its clouds)
+var bLight = true;
+var bAtmosphere = true;    //'C' toggles the atmosphere shell (and its clouds)
 
 //text HUD related variables (port of the font atlas / text vertex buffer globals of Vk.cpp)
 //g_glyphs[i] = {u0, v0, u1, v1, advance} for the 95 printable ASCII chars (32..126):
