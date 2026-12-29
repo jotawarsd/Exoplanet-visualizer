@@ -1,5 +1,5 @@
 var canvas = null;
-var bFullscreen = true;
+var bFullscreen = false;
 
 var canvas_original_width;
 var canvas_original_height;
