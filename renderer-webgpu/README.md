@@ -35,7 +35,7 @@ Then open http://localhost:8000/renderer-webgpu/Canvas.html in a browser with We
 
 | File | Contents |
 |---|---|
-| `Canvas.html` | Page with the 1200x800 canvas; loads the scripts below |
+| `Canvas.html` | Page with a canvas that fills the browser window; loads the scripts below |
 | `Canvas.js` | Everything else: planet data loader, shaders, pipelines, rendering, input |
 | `Mesh.js`, `Sphere.js` | Sphere mesh generator from the ARTR series (unmodified) |
 | `gl_matrix_min.js` | gl-matrix 2.3.2 |

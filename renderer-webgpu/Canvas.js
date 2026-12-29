@@ -1,9 +1,6 @@
 var canvas = null;
 var bFullscreen = false;
 
-var canvas_original_width;
-var canvas_original_height;
-
 //WebGPU related variables
 var clearColor;
 let device = null;
@@ -125,10 +122,6 @@ async function main()
         console.log("Obtaining canvas failed!!\n");
     else
         console.log("Obtaining canvas successful!!\n");
-
-    //backup canvas dimensions
-    canvas_original_width = canvas.width;
-    canvas_original_height = canvas.height;
 
     //register event handlers
     window.addEventListener("resize", resize, false);
@@ -2632,16 +2625,9 @@ function createBindGroupTexture(_texture, _textureBindingIndex, _sampler, _sampl
 function resize()
 {
     //code
-    if (bFullscreen == true)
-    {
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-    }
-    else
-    {
-        canvas.width = canvas_original_width;
-        canvas.height = canvas_original_height;
-    }
+    //canvas always fills the browser window; keep at least 1x1 so a minimized window cannot yield a zero-size texture
+    canvas.width = Math.max(1, window.innerWidth);
+    canvas.height = Math.max(1, window.innerHeight);
 
     //depth texture
     if (device != null)
