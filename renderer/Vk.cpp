@@ -236,8 +236,8 @@ struct MyUniformData
 	float cloudParams[4];   // .x = opacity, .y = reflectivity, .zw = pad
 };
 
-BOOL bLight = TRUE;
-BOOL bAtmosphere = TRUE;   // 'C' toggles the atmosphere shell (and its clouds)
+BOOL bLight = FALSE;
+BOOL bAtmosphere = FALSE;   // 'C' toggles the atmosphere shell (and its clouds)
 
 //-----------------------------------------------------------------------------
 // Planet rotation (Y-axis). State-polled in update() rather than driven by
@@ -349,14 +349,31 @@ VkDescriptorSet vkDescriptorSet = VK_NULL_HANDLE;
 VkViewport vkViewport;
 VkRect2D vkRect2D_scissor;
 VkPipeline vkPipeline = VK_NULL_HANDLE;
-// Step 7/8 pipelines. Share vkPipelineLayout + vkRenderPass with the planet
-// pipeline; they only differ in shader modules, rasterizer / blend / depth
-// state, and (for skybox) vertex input layout.
+// All pipelines are built by createPipeline() and share vkPipelineLayout +
+// vkRenderPass; they only differ in shader modules, vertex input layout,
+// cull mode, blend mode and depth test / write.
 VkPipeline vkPipeline_skybox     = VK_NULL_HANDLE;
 VkPipeline vkPipeline_atmosphere = VK_NULL_HANDLE;
 VkPipeline vkPipeline_star       = VK_NULL_HANDLE;
 VkPipeline vkPipeline_starGlow   = VK_NULL_HANDLE;
 VkPipeline vkPipeline_text       = VK_NULL_HANDLE;
+
+//vertex input layouts passed to createPipeline()
+enum VertexLayout
+{
+	VERTEX_LAYOUT_NONE = 0,		//no vertex buffers, vertices generated from gl_VertexIndex (skybox)
+	VERTEX_LAYOUT_SPHERE,		//3 bindings: position (vec3), normal (vec3), texcoord (vec2)
+	VERTEX_LAYOUT_TEXT			//1 interleaved binding: position (vec2) + texcoord (vec2)
+};
+
+//color blend modes passed to createPipeline()
+enum BlendMode
+{
+	BLEND_MODE_NONE = 0,		//opaque
+	BLEND_MODE_ALPHA,			//src.a over dst
+	BLEND_MODE_PREMULTIPLIED,	//src.rgb + dst.rgb * (1 - src.a)
+	BLEND_MODE_ADDITIVE			//src.rgb + dst.rgb
+};
 
 //-----------------------------------------------------------------------------
 // Texture objects (Step 10: glyph atlas). Filled by createTexture(), which is
@@ -819,7 +836,7 @@ VkResult initialize(void)
 	VkResult createDescriptorPool(void);
 	VkResult createDescriptorSet(void);
 	VkResult createRenderPass(void);
-	VkResult createPipeline(void);
+	VkResult createPipeline(VkPipeline *, VkShaderModule, VkShaderModule, VertexLayout, VkCullModeFlags, BlendMode, VkBool32, VkBool32);
 	VkResult createFramebuffers(void);
 	VkResult createSemaphores(void);
 	VkResult createFences(void);
@@ -1152,28 +1169,78 @@ VkResult initialize(void)
 		fprintf(gpFile, "initialize: createRenderPass() Successful!!\n");
 	}
 
-	//create vulkan pipeline
-	vkResult = createPipeline();
+	//create vulkan pipelines
+	//Planet: sphere mesh, opaque, depth test + write
+	vkResult = createPipeline(&vkPipeline, vkShaderModule_vertex_shader, vkShaderModule_fragment_shader, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_NONE, BLEND_MODE_NONE, VK_TRUE, VK_TRUE);
 	if (vkResult != VK_SUCCESS)
 	{
-		fprintf(gpFile, "initialize: createPipeline() Failed (ERROR: %d)!!\n", vkResult);
+		fprintf(gpFile, "initialize: createPipeline() Failed for Planet (ERROR: %d)!!\n", vkResult);
 		return vkResult;
 	}
 	else
 	{
-		fprintf(gpFile, "initialize: createPipeline() Successful!!\n");
+		fprintf(gpFile, "initialize: createPipeline() Successful for Planet!!\n");
 	}
 
-	// Skybox + atmosphere pipelines (steps 7 & 8). Share layout / render
-	// pass / viewport with the planet pipeline.
-	VkResult createAuxPipelines(void);
-	vkResult = createAuxPipelines();
+	//Skybox: fullscreen triangle from gl_VertexIndex, drawn first with no depth test / write
+	vkResult = createPipeline(&vkPipeline_skybox, vkShaderModule_skybox_vert, vkShaderModule_skybox_frag, VERTEX_LAYOUT_NONE, VK_CULL_MODE_NONE, BLEND_MODE_NONE, VK_FALSE, VK_FALSE);
 	if (vkResult != VK_SUCCESS)
 	{
-		fprintf(gpFile, "initialize: createAuxPipelines() Failed (ERROR: %d)!!\n", vkResult);
+		fprintf(gpFile, "initialize: createPipeline() Failed for Skybox (ERROR: %d)!!\n", vkResult);
 		return vkResult;
 	}
-	fprintf(gpFile, "initialize: createAuxPipelines() Successful!!\n");
+	else
+	{
+		fprintf(gpFile, "initialize: createPipeline() Successful for Skybox!!\n");
+	}
+
+	//Atmosphere: sphere shell, back-face culled, premultiplied blend, depth test without write
+	vkResult = createPipeline(&vkPipeline_atmosphere, vkShaderModule_atmosphere_vert, vkShaderModule_atmosphere_frag, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_BACK_BIT, BLEND_MODE_PREMULTIPLIED, VK_TRUE, VK_FALSE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "initialize: createPipeline() Failed for Atmosphere (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+	else
+	{
+		fprintf(gpFile, "initialize: createPipeline() Successful for Atmosphere!!\n");
+	}
+
+	//Host Star: sphere mesh, back-face culled, opaque emissive, depth test + write
+	vkResult = createPipeline(&vkPipeline_star, vkShaderModule_star_vert, vkShaderModule_star_frag, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_BACK_BIT, BLEND_MODE_NONE, VK_TRUE, VK_TRUE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "initialize: createPipeline() Failed for Star (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+	else
+	{
+		fprintf(gpFile, "initialize: createPipeline() Successful for Star!!\n");
+	}
+
+	//Star Glow (fake bloom): enlarged sphere, back-face culled, additive blend, depth test without write
+	vkResult = createPipeline(&vkPipeline_starGlow, vkShaderModule_starGlow_vert, vkShaderModule_starGlow_frag, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_BACK_BIT, BLEND_MODE_ADDITIVE, VK_TRUE, VK_FALSE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "initialize: createPipeline() Failed for Star Glow (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+	else
+	{
+		fprintf(gpFile, "initialize: createPipeline() Successful for Star Glow!!\n");
+	}
+
+	//Text (HUD overlay): interleaved pos + uv, alpha blend, no depth test / write, drawn last
+	vkResult = createPipeline(&vkPipeline_text, vkShaderModule_text_vert, vkShaderModule_text_frag, VERTEX_LAYOUT_TEXT, VK_CULL_MODE_NONE, BLEND_MODE_ALPHA, VK_FALSE, VK_FALSE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "initialize: createPipeline() Failed for Text (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+	else
+	{
+		fprintf(gpFile, "initialize: createPipeline() Successful for Text!!\n");
+	}
 
 	//create Framebuffers
 	vkResult = createFramebuffers();
@@ -1256,10 +1323,10 @@ VkResult resize(int width, int height)
 	VkResult createCommandBuffers(void);
 	VkResult createRenderPass(void);
 	VkResult createPipelineLayout(void);
-	VkResult createPipeline(void);
+	VkResult createPipeline(VkPipeline *, VkShaderModule, VkShaderModule, VertexLayout, VkCullModeFlags, BlendMode, VkBool32, VkBool32);
 	VkResult createFramebuffers(void);
 	VkResult buildCommandBuffers(void);
-		
+
 	//variable declarations
 	VkResult vkResult = VK_SUCCESS;
 
@@ -1467,21 +1534,52 @@ VkResult resize(int width, int height)
 		return vkResult;
 	}
 
-	//create vulkan pipeline
-	vkResult = createPipeline();
+	//create vulkan pipelines (rebuilt because they reference the recreated render pass / viewport)
+	//Planet
+	vkResult = createPipeline(&vkPipeline, vkShaderModule_vertex_shader, vkShaderModule_fragment_shader, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_NONE, BLEND_MODE_NONE, VK_TRUE, VK_TRUE);
 	if (vkResult != VK_SUCCESS)
 	{
-		fprintf(gpFile, "\nresize: createPipeline() Failed (ERROR: %d)!!\n", vkResult);
+		fprintf(gpFile, "\nresize: createPipeline() Failed for Planet (ERROR: %d)!!\n", vkResult);
 		return vkResult;
 	}
 
-	// Skybox + atmosphere pipelines (rebuilt because they reference the
-	// recreated render pass / viewport).
-	VkResult createAuxPipelines(void);
-	vkResult = createAuxPipelines();
+	//Skybox
+	vkResult = createPipeline(&vkPipeline_skybox, vkShaderModule_skybox_vert, vkShaderModule_skybox_frag, VERTEX_LAYOUT_NONE, VK_CULL_MODE_NONE, BLEND_MODE_NONE, VK_FALSE, VK_FALSE);
 	if (vkResult != VK_SUCCESS)
 	{
-		fprintf(gpFile, "\nresize: createAuxPipelines() Failed (ERROR: %d)!!\n", vkResult);
+		fprintf(gpFile, "\nresize: createPipeline() Failed for Skybox (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+
+	//Atmosphere
+	vkResult = createPipeline(&vkPipeline_atmosphere, vkShaderModule_atmosphere_vert, vkShaderModule_atmosphere_frag, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_BACK_BIT, BLEND_MODE_PREMULTIPLIED, VK_TRUE, VK_FALSE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "\nresize: createPipeline() Failed for Atmosphere (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+
+	//Host Star
+	vkResult = createPipeline(&vkPipeline_star, vkShaderModule_star_vert, vkShaderModule_star_frag, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_BACK_BIT, BLEND_MODE_NONE, VK_TRUE, VK_TRUE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "\nresize: createPipeline() Failed for Star (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+
+	//Star Glow
+	vkResult = createPipeline(&vkPipeline_starGlow, vkShaderModule_starGlow_vert, vkShaderModule_starGlow_frag, VERTEX_LAYOUT_SPHERE, VK_CULL_MODE_BACK_BIT, BLEND_MODE_ADDITIVE, VK_TRUE, VK_FALSE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "\nresize: createPipeline() Failed for Star Glow (ERROR: %d)!!\n", vkResult);
+		return vkResult;
+	}
+
+	//Text
+	vkResult = createPipeline(&vkPipeline_text, vkShaderModule_text_vert, vkShaderModule_text_frag, VERTEX_LAYOUT_TEXT, VK_CULL_MODE_NONE, BLEND_MODE_ALPHA, VK_FALSE, VK_FALSE);
+	if (vkResult != VK_SUCCESS)
+	{
+		fprintf(gpFile, "\nresize: createPipeline() Failed for Text (ERROR: %d)!!\n", vkResult);
 		return vkResult;
 	}
 
@@ -5880,10 +5978,25 @@ VkResult createRenderPass(void)
 }
 
 //Create Vulkan pipeline
-VkResult createPipeline(void)
+//-----------------------------------------------------------------------------
+// One function builds every graphics pipeline in the renderer. All pipelines
+// share vkPipelineLayout, vkRenderPass, viewport / scissor and multisample
+// state; the caller passes in only what differs between them:
+//
+//   pPipeline               -- out: the created pipeline handle
+//   vkShaderModule_vertex   -- vertex shader module
+//   vkShaderModule_fragment -- fragment shader module
+//   vertexLayout            -- which vertex buffers / attributes are bound
+//   cullMode                -- rasterizer cull mode
+//   blendMode               -- color blend equation for attachment 0
+//   depthTestEnable         -- depth test on / off (LESS_OR_EQUAL when on)
+//   depthWriteEnable        -- depth write on / off
+//-----------------------------------------------------------------------------
+VkResult createPipeline(VkPipeline *pPipeline, VkShaderModule vkShaderModule_vertex, VkShaderModule vkShaderModule_fragment, VertexLayout vertexLayout, VkCullModeFlags cullMode, BlendMode blendMode, VkBool32 depthTestEnable, VkBool32 depthWriteEnable)
 {
 	//variable declarations
 	VkResult vkResult = VK_SUCCESS;
+	VkPipeline vkPipeline = VK_NULL_HANDLE;
 
 	//code
 	fprintf(gpFile, "\n\n----------CREATE PIPELINE() START----------\n\n");
@@ -5893,46 +6006,78 @@ VkResult createPipeline(void)
 	//---------------------------
 	// Vertex Input State
 	//---------------------------
-	//describes the vertex buffer
+	//describes the vertex buffer(s). Sized for the largest layout (sphere = 3 bindings)
 	VkVertexInputBindingDescription vkVertexInputBindingDescription_Array[3];
 	memset((void *)vkVertexInputBindingDescription_Array, 0, sizeof(VkVertexInputBindingDescription) * _ARRAYSIZE(vkVertexInputBindingDescription_Array));
 
-	//position input binding
-	vkVertexInputBindingDescription_Array[0].binding = 0;	//corresponds to location = 0 in vertex shader
-	vkVertexInputBindingDescription_Array[0].stride = sizeof(float) * 3;
-	vkVertexInputBindingDescription_Array[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-	//normal input binding
-	vkVertexInputBindingDescription_Array[1].binding = 1;	//corresponds to location = 1 in vertex shader
-	vkVertexInputBindingDescription_Array[1].stride = sizeof(float) * 3;
-	vkVertexInputBindingDescription_Array[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-	//texture input binding
-	vkVertexInputBindingDescription_Array[2].binding = 2;	//corresponds to location = 2 in vertex shader
-	vkVertexInputBindingDescription_Array[2].stride = sizeof(float) * 2;
-	vkVertexInputBindingDescription_Array[2].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-	//describes the attribute used in the vertex shader
+	//describes the attribute(s) used in the vertex shader
 	VkVertexInputAttributeDescription vkVertexInputAttributeDescription_Array[3];
 	memset((void *)vkVertexInputAttributeDescription_Array, 0, sizeof(VkVertexInputAttributeDescription) * _ARRAYSIZE(vkVertexInputAttributeDescription_Array));
 
-	//position input attributes
-	vkVertexInputAttributeDescription_Array[0].binding = 0;
-	vkVertexInputAttributeDescription_Array[0].location = 0;
-	vkVertexInputAttributeDescription_Array[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-	vkVertexInputAttributeDescription_Array[0].offset = 0;
+	uint32_t vertexBindingDescriptionCount = 0;
+	uint32_t vertexAttributeDescriptionCount = 0;
 
-	//normal input attributes
-	vkVertexInputAttributeDescription_Array[1].binding = 1;
-	vkVertexInputAttributeDescription_Array[1].location = 1;
-	vkVertexInputAttributeDescription_Array[1].format = VK_FORMAT_R32G32B32_SFLOAT;
-	vkVertexInputAttributeDescription_Array[1].offset = 0;
+	if (vertexLayout == VERTEX_LAYOUT_SPHERE)
+	{
+		//position input binding
+		vkVertexInputBindingDescription_Array[0].binding = 0;	//corresponds to location = 0 in vertex shader
+		vkVertexInputBindingDescription_Array[0].stride = sizeof(float) * 3;
+		vkVertexInputBindingDescription_Array[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-	//texture input attributes
-	vkVertexInputAttributeDescription_Array[2].binding = 2;
-	vkVertexInputAttributeDescription_Array[2].location = 2;
-	vkVertexInputAttributeDescription_Array[2].format = VK_FORMAT_R32G32_SFLOAT;	//for texcoords
-	vkVertexInputAttributeDescription_Array[2].offset = 0;
+		//normal input binding
+		vkVertexInputBindingDescription_Array[1].binding = 1;	//corresponds to location = 1 in vertex shader
+		vkVertexInputBindingDescription_Array[1].stride = sizeof(float) * 3;
+		vkVertexInputBindingDescription_Array[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+		//texture input binding
+		vkVertexInputBindingDescription_Array[2].binding = 2;	//corresponds to location = 2 in vertex shader
+		vkVertexInputBindingDescription_Array[2].stride = sizeof(float) * 2;
+		vkVertexInputBindingDescription_Array[2].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+		//position input attributes
+		vkVertexInputAttributeDescription_Array[0].binding = 0;
+		vkVertexInputAttributeDescription_Array[0].location = 0;
+		vkVertexInputAttributeDescription_Array[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+		vkVertexInputAttributeDescription_Array[0].offset = 0;
+
+		//normal input attributes
+		vkVertexInputAttributeDescription_Array[1].binding = 1;
+		vkVertexInputAttributeDescription_Array[1].location = 1;
+		vkVertexInputAttributeDescription_Array[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+		vkVertexInputAttributeDescription_Array[1].offset = 0;
+
+		//texture input attributes
+		vkVertexInputAttributeDescription_Array[2].binding = 2;
+		vkVertexInputAttributeDescription_Array[2].location = 2;
+		vkVertexInputAttributeDescription_Array[2].format = VK_FORMAT_R32G32_SFLOAT;	//for texcoords
+		vkVertexInputAttributeDescription_Array[2].offset = 0;
+
+		vertexBindingDescriptionCount = 3;
+		vertexAttributeDescriptionCount = 3;
+	}
+	else if (vertexLayout == VERTEX_LAYOUT_TEXT)
+	{
+		//interleaved position + texcoord binding
+		vkVertexInputBindingDescription_Array[0].binding = 0;
+		vkVertexInputBindingDescription_Array[0].stride = sizeof(float) * 4;	//pos.xy + uv.xy
+		vkVertexInputBindingDescription_Array[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+		//position input attributes
+		vkVertexInputAttributeDescription_Array[0].binding = 0;
+		vkVertexInputAttributeDescription_Array[0].location = 0;
+		vkVertexInputAttributeDescription_Array[0].format = VK_FORMAT_R32G32_SFLOAT;
+		vkVertexInputAttributeDescription_Array[0].offset = 0;
+
+		//texture input attributes
+		vkVertexInputAttributeDescription_Array[1].binding = 0;
+		vkVertexInputAttributeDescription_Array[1].location = 1;
+		vkVertexInputAttributeDescription_Array[1].format = VK_FORMAT_R32G32_SFLOAT;
+		vkVertexInputAttributeDescription_Array[1].offset = sizeof(float) * 2;
+
+		vertexBindingDescriptionCount = 1;
+		vertexAttributeDescriptionCount = 2;
+	}
+	//VERTEX_LAYOUT_NONE: no vertex buffers, the vertex shader generates vertices from gl_VertexIndex
 
 	//vertex input pipeline state object
 	VkPipelineVertexInputStateCreateInfo vkPipelineVertexInputStateCreateInfo;
@@ -5941,10 +6086,10 @@ VkResult createPipeline(void)
 	vkPipelineVertexInputStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
 	vkPipelineVertexInputStateCreateInfo.pNext = NULL;
 	vkPipelineVertexInputStateCreateInfo.flags = 0;
-	vkPipelineVertexInputStateCreateInfo.vertexBindingDescriptionCount = _ARRAYSIZE(vkVertexInputBindingDescription_Array);
-	vkPipelineVertexInputStateCreateInfo.pVertexBindingDescriptions = vkVertexInputBindingDescription_Array;
-	vkPipelineVertexInputStateCreateInfo.vertexAttributeDescriptionCount = _ARRAYSIZE(vkVertexInputAttributeDescription_Array);
-	vkPipelineVertexInputStateCreateInfo.pVertexAttributeDescriptions = vkVertexInputAttributeDescription_Array;
+	vkPipelineVertexInputStateCreateInfo.vertexBindingDescriptionCount = vertexBindingDescriptionCount;
+	vkPipelineVertexInputStateCreateInfo.pVertexBindingDescriptions = (vertexBindingDescriptionCount > 0) ? vkVertexInputBindingDescription_Array : NULL;
+	vkPipelineVertexInputStateCreateInfo.vertexAttributeDescriptionCount = vertexAttributeDescriptionCount;
+	vkPipelineVertexInputStateCreateInfo.pVertexAttributeDescriptions = (vertexAttributeDescriptionCount > 0) ? vkVertexInputAttributeDescription_Array : NULL;
 
 	//---------------------------
 	// Input Assembly State
@@ -5954,7 +6099,7 @@ VkResult createPipeline(void)
 
 	vkPipelineInputAssemblyStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
 	vkPipelineInputAssemblyStateCreateInfo.pNext = NULL;
-	vkPipelineInputAssemblyStateCreateInfo.flags = 0;	//********************************************************************************************************************************************************************************************
+	vkPipelineInputAssemblyStateCreateInfo.flags = 0;
 	vkPipelineInputAssemblyStateCreateInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 	vkPipelineInputAssemblyStateCreateInfo.primitiveRestartEnable = VK_FALSE;
 
@@ -5968,7 +6113,7 @@ VkResult createPipeline(void)
 	vkPipelineRasterizationStateCreateInfo.pNext = NULL;
 	vkPipelineRasterizationStateCreateInfo.flags = 0;
 	vkPipelineRasterizationStateCreateInfo.polygonMode = VK_POLYGON_MODE_FILL;
-	vkPipelineRasterizationStateCreateInfo.cullMode = VK_CULL_MODE_NONE;		//if it is a line / point, mention both front and back cull mode to avoid rasterizer to compute culling for objects that don't require it
+	vkPipelineRasterizationStateCreateInfo.cullMode = cullMode;
 	vkPipelineRasterizationStateCreateInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;		//winding order of points
 	vkPipelineRasterizationStateCreateInfo.lineWidth = 1.0f;						//Line width is dependent on the implementation of vulkan in the respective os and mostly, the default value is atleast 1
 
@@ -5980,7 +6125,49 @@ VkResult createPipeline(void)
 
 	vkPipelineColorBlendAttachmentState_Array[0].colorWriteMask = 0xf;
 		//defines which colors should be masked. 0xf means show all colors. If this variable is not defined, it is memeset to 0 and no color is visible
-	vkPipelineColorBlendAttachmentState_Array[0].blendEnable = VK_FALSE;
+
+	switch (blendMode)
+	{
+	case BLEND_MODE_ALPHA:
+		//standard alpha blend: src.a over dst
+		vkPipelineColorBlendAttachmentState_Array[0].blendEnable = VK_TRUE;
+		vkPipelineColorBlendAttachmentState_Array[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+		vkPipelineColorBlendAttachmentState_Array[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		vkPipelineColorBlendAttachmentState_Array[0].colorBlendOp = VK_BLEND_OP_ADD;
+		vkPipelineColorBlendAttachmentState_Array[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+		vkPipelineColorBlendAttachmentState_Array[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+		vkPipelineColorBlendAttachmentState_Array[0].alphaBlendOp = VK_BLEND_OP_ADD;
+		break;
+
+	case BLEND_MODE_PREMULTIPLIED:
+		//premultiplied alpha: out = src.rgb + dst.rgb * (1 - src.a)
+		//lets one shell carry both occluding clouds (alpha hides the surface) and
+		//additive scattering glow (added into rgb without touching alpha)
+		vkPipelineColorBlendAttachmentState_Array[0].blendEnable = VK_TRUE;
+		vkPipelineColorBlendAttachmentState_Array[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+		vkPipelineColorBlendAttachmentState_Array[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		vkPipelineColorBlendAttachmentState_Array[0].colorBlendOp = VK_BLEND_OP_ADD;
+		vkPipelineColorBlendAttachmentState_Array[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+		vkPipelineColorBlendAttachmentState_Array[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		vkPipelineColorBlendAttachmentState_Array[0].alphaBlendOp = VK_BLEND_OP_ADD;
+		break;
+
+	case BLEND_MODE_ADDITIVE:
+		//additive: out = src.rgb + dst.rgb
+		vkPipelineColorBlendAttachmentState_Array[0].blendEnable = VK_TRUE;
+		vkPipelineColorBlendAttachmentState_Array[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+		vkPipelineColorBlendAttachmentState_Array[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+		vkPipelineColorBlendAttachmentState_Array[0].colorBlendOp = VK_BLEND_OP_ADD;
+		vkPipelineColorBlendAttachmentState_Array[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+		vkPipelineColorBlendAttachmentState_Array[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+		vkPipelineColorBlendAttachmentState_Array[0].alphaBlendOp = VK_BLEND_OP_ADD;
+		break;
+
+	case BLEND_MODE_NONE:
+	default:
+		vkPipelineColorBlendAttachmentState_Array[0].blendEnable = VK_FALSE;
+		break;
+	}
 
 	VkPipelineColorBlendStateCreateInfo vkPipelineColorBlendStateCreateInfo;
 	memset((void *)&vkPipelineColorBlendStateCreateInfo, 0, sizeof(VkPipelineColorBlendStateCreateInfo));
@@ -6014,7 +6201,7 @@ VkResult createPipeline(void)
 	vkViewport.maxDepth = 1.0f;
 	//pass pointer of this struct to viewport create info
 	vkPipelineViewportStateCreateInfo.pViewports = &vkViewport;
-	
+
 	//memset and initialize scissor rect
 	memset((void *)&vkRect2D_scissor, 0, sizeof(VkRect2D));
 	vkRect2D_scissor.offset.x = 0;
@@ -6031,17 +6218,17 @@ VkResult createPipeline(void)
 	memset((void *)&vkPipelineDepthStencilStateCreateInfo, 0, sizeof(VkPipelineDepthStencilStateCreateInfo));
 
 	vkPipelineDepthStencilStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-	vkPipelineDepthStencilStateCreateInfo.depthTestEnable = VK_TRUE;
-	vkPipelineDepthStencilStateCreateInfo.depthWriteEnable = VK_TRUE;
-	vkPipelineDepthStencilStateCreateInfo.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+	vkPipelineDepthStencilStateCreateInfo.pNext = NULL;
+	vkPipelineDepthStencilStateCreateInfo.flags = 0;
+	vkPipelineDepthStencilStateCreateInfo.depthTestEnable = depthTestEnable;
+	vkPipelineDepthStencilStateCreateInfo.depthWriteEnable = depthWriteEnable;
+	vkPipelineDepthStencilStateCreateInfo.depthCompareOp = (depthTestEnable == VK_TRUE) ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_ALWAYS;
 	vkPipelineDepthStencilStateCreateInfo.depthBoundsTestEnable = VK_FALSE;
 	vkPipelineDepthStencilStateCreateInfo.back.failOp = VK_STENCIL_OP_KEEP;
 	vkPipelineDepthStencilStateCreateInfo.back.passOp = VK_STENCIL_OP_KEEP;
 	vkPipelineDepthStencilStateCreateInfo.back.compareOp = VK_COMPARE_OP_ALWAYS;
 	vkPipelineDepthStencilStateCreateInfo.stencilTestEnable = VK_FALSE;
 	vkPipelineDepthStencilStateCreateInfo.front = vkPipelineDepthStencilStateCreateInfo.back;
-	vkPipelineDepthStencilStateCreateInfo.pNext = NULL;
-	vkPipelineDepthStencilStateCreateInfo.flags = 0;
 
 	//---------------------------
 	// Dynamic State
@@ -6071,7 +6258,7 @@ VkResult createPipeline(void)
 	vkPipelineShaderStageCreateInfo_Array[0].pNext = NULL;
 	vkPipelineShaderStageCreateInfo_Array[0].flags = 0;
 	vkPipelineShaderStageCreateInfo_Array[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-	vkPipelineShaderStageCreateInfo_Array[0].module = vkShaderModule_vertex_shader;
+	vkPipelineShaderStageCreateInfo_Array[0].module = vkShaderModule_vertex;
 	vkPipelineShaderStageCreateInfo_Array[0].pName = "main";
 	vkPipelineShaderStageCreateInfo_Array[0].pSpecializationInfo = NULL;	//pass info about precompiled variables
 
@@ -6080,7 +6267,7 @@ VkResult createPipeline(void)
 	vkPipelineShaderStageCreateInfo_Array[1].pNext = NULL;
 	vkPipelineShaderStageCreateInfo_Array[1].flags = 0;
 	vkPipelineShaderStageCreateInfo_Array[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-	vkPipelineShaderStageCreateInfo_Array[1].module = vkShaderModule_fragment_shader;
+	vkPipelineShaderStageCreateInfo_Array[1].module = vkShaderModule_fragment;
 	vkPipelineShaderStageCreateInfo_Array[1].pName = "main";
 	vkPipelineShaderStageCreateInfo_Array[1].pSpecializationInfo = NULL;
 
@@ -6088,7 +6275,7 @@ VkResult createPipeline(void)
 	// Tessellation State
 	//---------------------------
 	//We currently don't have tessellation shaders so, we are skipping this state
-	
+
 	//--------------------------- PIPELINE CACHE ---------------------------
 
 	//As pipelines are created from pipeline cache, we will create pipeline cache object
@@ -6098,7 +6285,7 @@ VkResult createPipeline(void)
 	vkPipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
 	vkPipelineCacheCreateInfo.pNext = NULL;
 	vkPipelineCacheCreateInfo.flags = 0;
-	
+
 	//create pipeline cache
 	VkPipelineCache vkPipelineCache = VK_NULL_HANDLE;
 	vkResult = vkCreatePipelineCache(vkDevice, &vkPipelineCacheCreateInfo, NULL, &vkPipelineCache);
@@ -6107,7 +6294,7 @@ VkResult createPipeline(void)
 		fprintf(gpFile, "createPipeline: vkCreatePipelineCache Failed!! (ERROR = %d)\n", vkResult);
 		return vkResult;
 	}
-	else 
+	else
 	{
 		fprintf(gpFile, "createPipeline: vkCreatePipelineCache Successful!!\n");
 	}
@@ -6149,7 +6336,7 @@ VkResult createPipeline(void)
 
 		return vkResult;
 	}
-	else 
+	else
 	{
 		fprintf(gpFile, "createPipeline: vkCreateGraphicsPipelines Successful!!\n");
 	}
@@ -6158,504 +6345,10 @@ VkResult createPipeline(void)
 	vkDestroyPipelineCache(vkDevice, vkPipelineCache, NULL);
 	vkPipelineCache = VK_NULL_HANDLE;
 
+	*pPipeline = vkPipeline;
+
 	fprintf(gpFile, "\n\n----------CREATE PIPELINE() END----------\n\n");
 	return vkResult;
-}
-
-//-----------------------------------------------------------------------------
-// createAuxPipelines
-//
-// Builds the skybox + atmosphere pipelines. Both share the planet pipeline's
-// VkPipelineLayout, VkRenderPass, viewport, scissor, and multisample state
-// (set up by createPipeline above). They differ in:
-//
-//   skybox      -- no vertex inputs (fullscreen tri from gl_VertexIndex),
-//                  no depth test, no depth write, no culling.
-//   atmosphere  -- same vertex inputs as planet (sphere mesh), depth test
-//                  on but depth write OFF (composited over the planet),
-//                  cull back faces, additive blending (ONE/ONE).
-//
-// Both reuse vkPipelineLayout so descriptor binding from the command buffer
-// stays the same -- one vkCmdBindDescriptorSets covers all three pipelines.
-//-----------------------------------------------------------------------------
-VkResult createAuxPipelines(void)
-{
-	VkResult vkResult = VK_SUCCESS;
-	fprintf(gpFile, "\n----------CREATE AUX PIPELINES() START----------\n");
-
-	// --- shared state -------------------------------------------------------
-
-	VkPipelineInputAssemblyStateCreateInfo ia = {};
-	ia.sType    = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-	ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-	VkPipelineViewportStateCreateInfo vp = {};
-	vp.sType         = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-	vp.viewportCount = 1;
-	vp.pViewports    = &vkViewport;
-	vp.scissorCount  = 1;
-	vp.pScissors     = &vkRect2D_scissor;
-
-	VkPipelineMultisampleStateCreateInfo ms = {};
-	ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-	ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-
-	VkPipelineCacheCreateInfo cacheCI = {};
-	cacheCI.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-	VkPipelineCache cache = VK_NULL_HANDLE;
-	vkResult = vkCreatePipelineCache(vkDevice, &cacheCI, NULL, &cache);
-	if (vkResult != VK_SUCCESS)
-	{
-		fprintf(gpFile, "createAuxPipelines: vkCreatePipelineCache failed (ERROR = %d)\n", vkResult);
-		return vkResult;
-	}
-
-	// --- 1) SKYBOX ----------------------------------------------------------
-	//
-	// Vertex inputs: NONE -- the vert shader generates a fullscreen triangle
-	// from gl_VertexIndex \in {0,1,2}. We bind no VB at draw time.
-	{
-		VkPipelineVertexInputStateCreateInfo vi = {};
-		vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-		// vertexBindingDescriptionCount = 0, etc. (zero-init)
-
-		VkPipelineRasterizationStateCreateInfo rs = {};
-		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-		rs.polygonMode = VK_POLYGON_MODE_FILL;
-		rs.cullMode    = VK_CULL_MODE_NONE;
-		rs.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-		rs.lineWidth   = 1.0f;
-
-		VkPipelineColorBlendAttachmentState cba = {};
-		cba.colorWriteMask = 0xf;
-		cba.blendEnable    = VK_FALSE;
-		VkPipelineColorBlendStateCreateInfo cb = {};
-		cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-		cb.attachmentCount = 1;
-		cb.pAttachments    = &cba;
-
-		// Skybox draws first; we don't want it to occlude the planet, and
-		// we don't want it to be occluded by leftover depth (the buffer is
-		// cleared to 1.0 anyway). Easiest: disable both depth test and write.
-		VkPipelineDepthStencilStateCreateInfo ds = {};
-		ds.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-		ds.depthTestEnable  = VK_FALSE;
-		ds.depthWriteEnable = VK_FALSE;
-		ds.depthCompareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.back.failOp      = VK_STENCIL_OP_KEEP;
-		ds.back.passOp      = VK_STENCIL_OP_KEEP;
-		ds.back.compareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.front            = ds.back;
-
-		VkPipelineShaderStageCreateInfo stages[2] = {};
-		stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = vkShaderModule_skybox_vert;
-		stages[0].pName  = "main";
-		stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = vkShaderModule_skybox_frag;
-		stages[1].pName  = "main";
-
-		VkGraphicsPipelineCreateInfo gp = {};
-		gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		gp.pVertexInputState   = &vi;
-		gp.pInputAssemblyState = &ia;
-		gp.pRasterizationState = &rs;
-		gp.pColorBlendState    = &cb;
-		gp.pViewportState      = &vp;
-		gp.pDepthStencilState  = &ds;
-		gp.pMultisampleState   = &ms;
-		gp.stageCount          = 2;
-		gp.pStages             = stages;
-		gp.layout              = vkPipelineLayout;
-		gp.renderPass          = vkRenderPass;
-		gp.subpass             = 0;
-		gp.basePipelineHandle  = VK_NULL_HANDLE;
-		gp.basePipelineIndex   = 0;
-
-		vkResult = vkCreateGraphicsPipelines(vkDevice, cache, 1, &gp, NULL, &vkPipeline_skybox);
-		if (vkResult != VK_SUCCESS)
-		{
-			fprintf(gpFile, "createAuxPipelines: skybox vkCreateGraphicsPipelines failed (ERROR = %d)\n", vkResult);
-			vkDestroyPipelineCache(vkDevice, cache, NULL);
-			return vkResult;
-		}
-		fprintf(gpFile, "createAuxPipelines: skybox pipeline created!\n");
-	}
-
-	// --- 2) ATMOSPHERE ------------------------------------------------------
-	//
-	// Vertex inputs: same as the planet pipeline (sphere VBs at bindings 0/1/2)
-	// since we reuse the existing sphere mesh, just scaled in the vert shader.
-	{
-		VkVertexInputBindingDescription bindings[3] = {};
-		bindings[0].binding = 0; bindings[0].stride = sizeof(float) * 3; bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-		bindings[1].binding = 1; bindings[1].stride = sizeof(float) * 3; bindings[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-		bindings[2].binding = 2; bindings[2].stride = sizeof(float) * 2; bindings[2].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-		VkVertexInputAttributeDescription attrs[3] = {};
-		attrs[0].binding = 0; attrs[0].location = 0; attrs[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-		attrs[1].binding = 1; attrs[1].location = 1; attrs[1].format = VK_FORMAT_R32G32B32_SFLOAT;
-		attrs[2].binding = 2; attrs[2].location = 2; attrs[2].format = VK_FORMAT_R32G32_SFLOAT;
-
-		VkPipelineVertexInputStateCreateInfo vi = {};
-		vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-		vi.vertexBindingDescriptionCount   = 3;
-		vi.pVertexBindingDescriptions      = bindings;
-		vi.vertexAttributeDescriptionCount = 3;
-		vi.pVertexAttributeDescriptions    = attrs;
-
-		VkPipelineRasterizationStateCreateInfo rs = {};
-		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-		rs.polygonMode = VK_POLYGON_MODE_FILL;
-		// Cull back-faces -- we want the camera-facing front of the shell
-		// to be visible from outside the planet. (Don't render the far side
-		// shell from inside the planet sphere; it'd add a constant tint over
-		// the whole disc.)
-		rs.cullMode    = VK_CULL_MODE_BACK_BIT;
-		rs.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-		rs.lineWidth   = 1.0f;
-
-		// Premultiplied alpha: out = src.rgb + dst.rgb*(1 - src.a). This lets
-		// the one shell carry BOTH occluding clouds (alpha hides the surface)
-		// AND the additive scattering glow (added into rgb without touching
-		// alpha, so it still brightens the limb where alpha ~ 0). The fragment
-		// shader outputs premultiplied colour.
-		VkPipelineColorBlendAttachmentState cba = {};
-		cba.colorWriteMask         = 0xf;
-		cba.blendEnable            = VK_TRUE;
-		cba.srcColorBlendFactor    = VK_BLEND_FACTOR_ONE;
-		cba.dstColorBlendFactor    = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-		cba.colorBlendOp           = VK_BLEND_OP_ADD;
-		cba.srcAlphaBlendFactor    = VK_BLEND_FACTOR_ONE;
-		cba.dstAlphaBlendFactor    = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-		cba.alphaBlendOp           = VK_BLEND_OP_ADD;
-		VkPipelineColorBlendStateCreateInfo cb = {};
-		cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-		cb.attachmentCount = 1;
-		cb.pAttachments    = &cba;
-
-		// Depth: test enabled (so atmosphere clips behind closer geometry),
-		// but write disabled (we don't want to occlude post-atmosphere passes).
-		VkPipelineDepthStencilStateCreateInfo ds = {};
-		ds.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-		ds.depthTestEnable  = VK_TRUE;
-		ds.depthWriteEnable = VK_FALSE;
-		ds.depthCompareOp   = VK_COMPARE_OP_LESS_OR_EQUAL;
-		ds.back.failOp      = VK_STENCIL_OP_KEEP;
-		ds.back.passOp      = VK_STENCIL_OP_KEEP;
-		ds.back.compareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.front            = ds.back;
-
-		VkPipelineShaderStageCreateInfo stages[2] = {};
-		stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = vkShaderModule_atmosphere_vert;
-		stages[0].pName  = "main";
-		stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = vkShaderModule_atmosphere_frag;
-		stages[1].pName  = "main";
-
-		VkGraphicsPipelineCreateInfo gp = {};
-		gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		gp.pVertexInputState   = &vi;
-		gp.pInputAssemblyState = &ia;
-		gp.pRasterizationState = &rs;
-		gp.pColorBlendState    = &cb;
-		gp.pViewportState      = &vp;
-		gp.pDepthStencilState  = &ds;
-		gp.pMultisampleState   = &ms;
-		gp.stageCount          = 2;
-		gp.pStages             = stages;
-		gp.layout              = vkPipelineLayout;
-		gp.renderPass          = vkRenderPass;
-		gp.subpass             = 0;
-		gp.basePipelineHandle  = VK_NULL_HANDLE;
-		gp.basePipelineIndex   = 0;
-
-		vkResult = vkCreateGraphicsPipelines(vkDevice, cache, 1, &gp, NULL, &vkPipeline_atmosphere);
-		if (vkResult != VK_SUCCESS)
-		{
-			fprintf(gpFile, "createAuxPipelines: atmosphere vkCreateGraphicsPipelines failed (ERROR = %d)\n", vkResult);
-			vkDestroyPipelineCache(vkDevice, cache, NULL);
-			return vkResult;
-		}
-		fprintf(gpFile, "createAuxPipelines: atmosphere pipeline created!\n");
-	}
-
-	// --- 3) HOST STAR -------------------------------------------------------
-	//
-	// Same sphere VBs as the planet; placed + scaled by starModelMatrix in
-	// the vert shader. Emissive flat colour, opaque, depth test + write on so
-	// it occludes / is occluded by the planet like normal solid geometry.
-	{
-		VkVertexInputBindingDescription bindings[3] = {};
-		bindings[0].binding = 0; bindings[0].stride = sizeof(float) * 3; bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-		bindings[1].binding = 1; bindings[1].stride = sizeof(float) * 3; bindings[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-		bindings[2].binding = 2; bindings[2].stride = sizeof(float) * 2; bindings[2].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-		VkVertexInputAttributeDescription attrs[3] = {};
-		attrs[0].binding = 0; attrs[0].location = 0; attrs[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-		attrs[1].binding = 1; attrs[1].location = 1; attrs[1].format = VK_FORMAT_R32G32B32_SFLOAT;
-		attrs[2].binding = 2; attrs[2].location = 2; attrs[2].format = VK_FORMAT_R32G32_SFLOAT;
-
-		VkPipelineVertexInputStateCreateInfo vi = {};
-		vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-		vi.vertexBindingDescriptionCount   = 3;
-		vi.pVertexBindingDescriptions      = bindings;
-		vi.vertexAttributeDescriptionCount = 3;
-		vi.pVertexAttributeDescriptions    = attrs;
-
-		VkPipelineRasterizationStateCreateInfo rs = {};
-		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-		rs.polygonMode = VK_POLYGON_MODE_FILL;
-		rs.cullMode    = VK_CULL_MODE_BACK_BIT;
-		rs.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-		rs.lineWidth   = 1.0f;
-
-		VkPipelineColorBlendAttachmentState cba = {};
-		cba.colorWriteMask = 0xf;
-		cba.blendEnable    = VK_FALSE;
-		VkPipelineColorBlendStateCreateInfo cb = {};
-		cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-		cb.attachmentCount = 1;
-		cb.pAttachments    = &cba;
-
-		VkPipelineDepthStencilStateCreateInfo ds = {};
-		ds.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-		ds.depthTestEnable  = VK_TRUE;
-		ds.depthWriteEnable = VK_TRUE;
-		ds.depthCompareOp   = VK_COMPARE_OP_LESS_OR_EQUAL;
-		ds.back.failOp      = VK_STENCIL_OP_KEEP;
-		ds.back.passOp      = VK_STENCIL_OP_KEEP;
-		ds.back.compareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.front            = ds.back;
-
-		VkPipelineShaderStageCreateInfo stages[2] = {};
-		stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = vkShaderModule_star_vert;
-		stages[0].pName  = "main";
-		stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = vkShaderModule_star_frag;
-		stages[1].pName  = "main";
-
-		VkGraphicsPipelineCreateInfo gp = {};
-		gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		gp.pVertexInputState   = &vi;
-		gp.pInputAssemblyState = &ia;
-		gp.pRasterizationState = &rs;
-		gp.pColorBlendState    = &cb;
-		gp.pViewportState      = &vp;
-		gp.pDepthStencilState  = &ds;
-		gp.pMultisampleState   = &ms;
-		gp.stageCount          = 2;
-		gp.pStages             = stages;
-		gp.layout              = vkPipelineLayout;
-		gp.renderPass          = vkRenderPass;
-		gp.subpass             = 0;
-		gp.basePipelineHandle  = VK_NULL_HANDLE;
-		gp.basePipelineIndex   = 0;
-
-		vkResult = vkCreateGraphicsPipelines(vkDevice, cache, 1, &gp, NULL, &vkPipeline_star);
-		if (vkResult != VK_SUCCESS)
-		{
-			fprintf(gpFile, "createAuxPipelines: star vkCreateGraphicsPipelines failed (ERROR = %d)\n", vkResult);
-			vkDestroyPipelineCache(vkDevice, cache, NULL);
-			return vkResult;
-		}
-		fprintf(gpFile, "createAuxPipelines: star pipeline created!\n");
-	}
-
-	// --- 4) STAR GLOW (fake bloom) ------------------------------------------
-	//
-	// Enlarged sphere (scaled up in starGlow.vert) drawn additively over the
-	// star. Same sphere VBs; differs from the opaque star pipeline only in
-	// the fixed-function state that can't be shared: ADDITIVE blend + depth
-	// write OFF. Depth test stays on so the planet still occludes the glow.
-	{
-		VkVertexInputBindingDescription bindings[3] = {};
-		bindings[0].binding = 0; bindings[0].stride = sizeof(float) * 3; bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-		bindings[1].binding = 1; bindings[1].stride = sizeof(float) * 3; bindings[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-		bindings[2].binding = 2; bindings[2].stride = sizeof(float) * 2; bindings[2].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-		VkVertexInputAttributeDescription attrs[3] = {};
-		attrs[0].binding = 0; attrs[0].location = 0; attrs[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-		attrs[1].binding = 1; attrs[1].location = 1; attrs[1].format = VK_FORMAT_R32G32B32_SFLOAT;
-		attrs[2].binding = 2; attrs[2].location = 2; attrs[2].format = VK_FORMAT_R32G32_SFLOAT;
-
-		VkPipelineVertexInputStateCreateInfo vi = {};
-		vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-		vi.vertexBindingDescriptionCount   = 3;
-		vi.pVertexBindingDescriptions      = bindings;
-		vi.vertexAttributeDescriptionCount = 3;
-		vi.pVertexAttributeDescriptions    = attrs;
-
-		VkPipelineRasterizationStateCreateInfo rs = {};
-		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-		rs.polygonMode = VK_POLYGON_MODE_FILL;
-		rs.cullMode    = VK_CULL_MODE_BACK_BIT;   // near hemisphere of the glow sphere
-		rs.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-		rs.lineWidth   = 1.0f;
-
-		VkPipelineColorBlendAttachmentState cba = {};
-		cba.colorWriteMask      = 0xf;
-		cba.blendEnable         = VK_TRUE;
-		cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-		cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
-		cba.colorBlendOp        = VK_BLEND_OP_ADD;
-		cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-		cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-		cba.alphaBlendOp        = VK_BLEND_OP_ADD;
-		VkPipelineColorBlendStateCreateInfo cb = {};
-		cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-		cb.attachmentCount = 1;
-		cb.pAttachments    = &cba;
-
-		VkPipelineDepthStencilStateCreateInfo ds = {};
-		ds.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-		ds.depthTestEnable  = VK_TRUE;
-		ds.depthWriteEnable = VK_FALSE;
-		ds.depthCompareOp   = VK_COMPARE_OP_LESS_OR_EQUAL;
-		ds.back.failOp      = VK_STENCIL_OP_KEEP;
-		ds.back.passOp      = VK_STENCIL_OP_KEEP;
-		ds.back.compareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.front            = ds.back;
-
-		VkPipelineShaderStageCreateInfo stages[2] = {};
-		stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = vkShaderModule_starGlow_vert;
-		stages[0].pName  = "main";
-		stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = vkShaderModule_starGlow_frag;
-		stages[1].pName  = "main";
-
-		VkGraphicsPipelineCreateInfo gp = {};
-		gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		gp.pVertexInputState   = &vi;
-		gp.pInputAssemblyState = &ia;
-		gp.pRasterizationState = &rs;
-		gp.pColorBlendState    = &cb;
-		gp.pViewportState      = &vp;
-		gp.pDepthStencilState  = &ds;
-		gp.pMultisampleState   = &ms;
-		gp.stageCount          = 2;
-		gp.pStages             = stages;
-		gp.layout              = vkPipelineLayout;
-		gp.renderPass          = vkRenderPass;
-		gp.subpass             = 0;
-		gp.basePipelineHandle  = VK_NULL_HANDLE;
-		gp.basePipelineIndex   = 0;
-
-		vkResult = vkCreateGraphicsPipelines(vkDevice, cache, 1, &gp, NULL, &vkPipeline_starGlow);
-		if (vkResult != VK_SUCCESS)
-		{
-			fprintf(gpFile, "createAuxPipelines: starGlow vkCreateGraphicsPipelines failed (ERROR = %d)\n", vkResult);
-			vkDestroyPipelineCache(vkDevice, cache, NULL);
-			return vkResult;
-		}
-		fprintf(gpFile, "createAuxPipelines: starGlow pipeline created!\n");
-	}
-
-	// --- 5) TEXT (HUD overlay) ----------------------------------------------
-	//
-	// Interleaved vec2 pos + vec2 uv at binding 0 (NOT the sphere layout).
-	// Alpha-blended, no depth test/write, no culling -- a flat 2D overlay
-	// drawn last. Reuses the shared pipeline layout (binding 1 = atlas).
-	{
-		VkVertexInputBindingDescription binding = {};
-		binding.binding   = 0;
-		binding.stride    = sizeof(float) * 4;   // pos.xy + uv.xy
-		binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-
-		VkVertexInputAttributeDescription attrs[2] = {};
-		attrs[0].binding = 0; attrs[0].location = 0; attrs[0].format = VK_FORMAT_R32G32_SFLOAT; attrs[0].offset = 0;
-		attrs[1].binding = 0; attrs[1].location = 1; attrs[1].format = VK_FORMAT_R32G32_SFLOAT; attrs[1].offset = sizeof(float) * 2;
-
-		VkPipelineVertexInputStateCreateInfo vi = {};
-		vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-		vi.vertexBindingDescriptionCount   = 1;
-		vi.pVertexBindingDescriptions      = &binding;
-		vi.vertexAttributeDescriptionCount = 2;
-		vi.pVertexAttributeDescriptions    = attrs;
-
-		VkPipelineRasterizationStateCreateInfo rs = {};
-		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-		rs.polygonMode = VK_POLYGON_MODE_FILL;
-		rs.cullMode    = VK_CULL_MODE_NONE;
-		rs.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-		rs.lineWidth   = 1.0f;
-
-		// Standard alpha blend: src.a over dst.
-		VkPipelineColorBlendAttachmentState cba = {};
-		cba.colorWriteMask      = 0xf;
-		cba.blendEnable         = VK_TRUE;
-		cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-		cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-		cba.colorBlendOp        = VK_BLEND_OP_ADD;
-		cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-		cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-		cba.alphaBlendOp        = VK_BLEND_OP_ADD;
-		VkPipelineColorBlendStateCreateInfo cb = {};
-		cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-		cb.attachmentCount = 1;
-		cb.pAttachments    = &cba;
-
-		VkPipelineDepthStencilStateCreateInfo ds = {};
-		ds.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-		ds.depthTestEnable  = VK_FALSE;
-		ds.depthWriteEnable = VK_FALSE;
-		ds.depthCompareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.back.failOp      = VK_STENCIL_OP_KEEP;
-		ds.back.passOp      = VK_STENCIL_OP_KEEP;
-		ds.back.compareOp   = VK_COMPARE_OP_ALWAYS;
-		ds.front            = ds.back;
-
-		VkPipelineShaderStageCreateInfo stages[2] = {};
-		stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
-		stages[0].module = vkShaderModule_text_vert;
-		stages[0].pName  = "main";
-		stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-		stages[1].module = vkShaderModule_text_frag;
-		stages[1].pName  = "main";
-
-		VkGraphicsPipelineCreateInfo gp = {};
-		gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		gp.pVertexInputState   = &vi;
-		gp.pInputAssemblyState = &ia;
-		gp.pRasterizationState = &rs;
-		gp.pColorBlendState    = &cb;
-		gp.pViewportState      = &vp;
-		gp.pDepthStencilState  = &ds;
-		gp.pMultisampleState   = &ms;
-		gp.stageCount          = 2;
-		gp.pStages             = stages;
-		gp.layout              = vkPipelineLayout;
-		gp.renderPass          = vkRenderPass;
-		gp.subpass             = 0;
-		gp.basePipelineHandle  = VK_NULL_HANDLE;
-		gp.basePipelineIndex   = 0;
-
-		vkResult = vkCreateGraphicsPipelines(vkDevice, cache, 1, &gp, NULL, &vkPipeline_text);
-		if (vkResult != VK_SUCCESS)
-		{
-			fprintf(gpFile, "createAuxPipelines: text vkCreateGraphicsPipelines failed (ERROR = %d)\n", vkResult);
-			vkDestroyPipelineCache(vkDevice, cache, NULL);
-			return vkResult;
-		}
-		fprintf(gpFile, "createAuxPipelines: text pipeline created!\n");
-	}
-
-	vkDestroyPipelineCache(vkDevice, cache, NULL);
-	fprintf(gpFile, "----------CREATE AUX PIPELINES() END----------\n");
-	return VK_SUCCESS;
 }
 
 //create frame buffers
