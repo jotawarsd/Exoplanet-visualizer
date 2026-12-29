@@ -317,7 +317,7 @@ function logCurrentPlanet()
     if (g_planets.length == 0)
     {
         console.log("Planet: <none loaded>\n");
-        document.title = "SDJ - WebGPU  |  <no planets loaded>";
+        document.title = "Exoplanet Visualizer";
         return;
     }
 
@@ -336,7 +336,7 @@ function logCurrentPlanet()
                 "  (" + clsStr + ", blend=" + p.gaseous_blend.toFixed(2) + ")\n");
 
     // also push the planet info into the title bar, as SetWindowTextA() in Vk.cpp
-    document.title = "SDJ - WebGPU  |  " + p.name + "  [" + clsStr + "]  (" + (g_currentPlanet + 1) + " / " + g_planets.length + ")";
+    document.title = p.name + "  [" + clsStr + "]  (" + (g_currentPlanet + 1) + " / " + g_planets.length + ")";
 
     // log the packed uniform values on the next updateUniformBuffer()
     bUniformLogPending = true;
