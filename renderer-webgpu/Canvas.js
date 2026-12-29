@@ -117,7 +117,7 @@ async function main()
 {
     //code
     //get canvas
-    canvas = document.getElementById("SDJ : WebGPU");
+    canvas = document.getElementById("Exoplanet Visualizer");
     if (!canvas)
         console.log("Obtaining canvas failed!!\n");
     else
