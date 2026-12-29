@@ -1889,7 +1889,7 @@ function initialize()
     // -------------------- SPHERE: Mesh, Position Buffer, Normal Buffer, Index Buffer --------------------
     // Generate sphere mesh (radius 0.5 matches the mesh of Sphere.dll used by the Vulkan renderer)
     const sphere = new Mesh();
-    makeSphere(sphere, 0.5, 20, 20);
+    makeSphere(sphere, 0.5, 64, 64);
 
     // Arrays returned by getMeshData() are over-allocated and zero padded, hence use only the filled part
     const sphereData = sphere.getMeshData();
