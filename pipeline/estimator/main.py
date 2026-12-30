@@ -8,7 +8,11 @@ For every row:
     2. compute star color
     3. estimate atmosphere
     4. estimate surface (terrestrial) OR gas bands (gaseous)
-    5. assemble JSON entry with provenance
+    5. blend the terrain genome (planets with a surface)
+    6. assemble JSON entry with provenance
+
+Every temperature-dependent step shares one equilibrium temperature, measured
+or derived (see ``genome.equilibrium_temperature``).
 
 Usage:
     python -m pipeline.estimator.main
@@ -23,12 +27,13 @@ import hashlib
 import json
 import math
 import random
+import re
 import sys
 from pathlib import Path
 
 import pandas as pd
 
-from . import atmosphere, classify, clouds, colors, gas, surface
+from . import atmosphere, classify, clouds, colors, gas, genome, surface
 
 DEFAULT_INPUT = Path(__file__).parent.parent.parent / "data" / "ps_cleaned.parquet"
 DEFAULT_OUTPUT = Path(__file__).parent.parent.parent / "data" / "planets.json"
@@ -81,7 +86,7 @@ def build_entry(row: pd.Series, fetched_at: str) -> dict:
     pl_dens = _none_if_nan(row.get("pl_dens"))
     pl_rade = _none_if_nan(row.get("pl_rade"))
     pl_masse = _none_if_nan(row.get("pl_masse"))
-    pl_eqt = _none_if_nan(row.get("pl_eqt"))
+    pl_orbeccen = _none_if_nan(row.get("pl_orbeccen"))
     pl_orbper = _none_if_nan(row.get("pl_orbper"))
     pl_orbsmax = _none_if_nan(row.get("pl_orbsmax"))   # orbital semi-major axis (AU) = star<->planet distance
     st_teff = _none_if_nan(row.get("st_teff"))
@@ -94,6 +99,7 @@ def build_entry(row: pd.Series, fetched_at: str) -> dict:
 
     # 1. classification
     cls = classify.classify(pl_dens, pl_rade)
+    teq, teq_source = genome.equilibrium_temperature(row)
 
     # 2. star color
     star_rgb = _star_color(st_teff, st_spectype)
@@ -105,17 +111,18 @@ def build_entry(row: pd.Series, fetched_at: str) -> dict:
 
     # 3. atmosphere
     atm = atmosphere.estimate(cls.classification, cls.gaseous_blend,
-                               pl_eqt, pl_masse, pl_rade)
+                               teq, pl_masse, pl_rade)
 
     # 3b. clouds (needs the atmosphere-presence flag for terrestrial worlds)
-    cl = clouds.estimate(cls.classification, pl_eqt, st_met,
+    cl = clouds.estimate(cls.classification, teq, st_met,
                          atm.present, name)
 
     # 4. surface or gas
     surface_dict = None
     gas_dict = None
+    genome_dict = None
     if cls.classification in ("terrestrial", "unknown"):
-        s = surface.estimate(name, pl_eqt, st_met, pl_dens)
+        s = surface.estimate(name, teq, st_met, pl_dens)
         surface_dict = {
             "land_fraction": s.land_fraction,
             "ice_fraction": s.ice_fraction,
@@ -127,8 +134,17 @@ def build_entry(row: pd.Series, fetched_at: str) -> dict:
             "noise_octaves": s.noise_octaves,
             "density_used": s.density_used,
         }
+        t = genome.estimate(name, teq, s, atm.present, pl_dens, pl_masse,
+                            pl_rade, pl_orbper, pl_orbeccen, st_teff)
+        genome_dict = {
+            "version": genome.GENOME_VERSION,
+            "archetype": t.archetype,
+            "atmosphere_factor": t.atmosphere_factor,
+            "weights": t.weights,
+            "params": list(t.params),
+        }
     if cls.classification in ("gaseous", "unknown"):
-        g = gas.estimate(pl_eqt, pl_orbper)
+        g = gas.estimate(teq, pl_orbper)
         gas_dict = {
             "band_color_a_rgb": _round_rgb(g.band_color_a_rgb),
             "band_color_b_rgb": _round_rgb(g.band_color_b_rgb),
@@ -176,7 +192,10 @@ def build_entry(row: pd.Series, fetched_at: str) -> dict:
             "source": "NASA Exoplanet Archive PS",
             "fetched_at": fetched_at,
             "nulls": nulls,
+            "teq_K": teq,
+            "teq_source": teq_source,
         },
+        "genome": genome_dict,
     }
     return entry
 
@@ -199,7 +218,28 @@ def build_all(df: pd.DataFrame, fetched_at: str | None = None) -> dict:
     rest = [p for p in planets if id(p) not in top_ids]
     random.Random(0).shuffle(rest)
     ordered = top + rest
-    return {"version": 1, "planets": ordered}
+    return {"version": 1, "genome_params": list(genome.PARAM_NAMES),
+            "planets": ordered}
+
+
+def _keep_order(planets: list[dict], previous: Path) -> list[dict]:
+    """Keep the planet order of an existing output file (its first entries
+    have been arranged by hand); planets it lacks go to the end."""
+    try:
+        with open(previous, encoding="utf-8") as f:
+            rank = {p["name"]: i for i, p in enumerate(json.load(f)["planets"])}
+    except FileNotFoundError:
+        return planets
+    return sorted(planets, key=lambda p: rank.get(p["name"], len(rank)))
+
+
+def _to_json(result: dict) -> str:
+    """``indent=2`` JSON, except each genome ``params`` array is one line."""
+    text = json.dumps(result, indent=2, ensure_ascii=False)
+    return re.sub(
+        r'("params": \[)([^\]]*)\]',
+        lambda m: m[1] + ", ".join(v.strip() for v in m[2].split(",")) + "]",
+        text)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -218,10 +258,11 @@ def main(argv: list[str] | None = None) -> int:
     #       f"{len(df):,} remain", file=sys.stderr)
 
     result = build_all(df)
+    result["planets"] = _keep_order(result["planets"], args.output)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2, ensure_ascii=False)
+        f.write(_to_json(result))
     print(f"[estimator] wrote {args.output}  "
           f"({args.output.stat().st_size / 1024:.1f} KB)", file=sys.stderr)
     return 0

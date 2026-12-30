@@ -126,3 +126,73 @@ function makeSphere(sphereMesh, fRadius, iSlices, iStacks)
         t -= dt;
     }
 }
+
+// The same sphere as makeSphere() (radius, poles on Z, outward normals, CCW front faces), generated directly as an
+// indexed mesh: Mesh.addTriangle() searches all vertices for a duplicate, which is too slow for fine spheres.
+// The seam and the poles share their vertices, and the zero area triangles at the poles are left out.
+// Returns {positions, normals, indices}; indices are 16 bit, so (iStacks - 1) * iSlices + 2 must stay below 65536.
+function makeIndexedSphere(fRadius, iSlices, iStacks)
+{
+    // code
+    const numVertices = (iStacks - 1) * iSlices + 2;
+    if (numVertices > 65535)
+    {
+        console.log("makeIndexedSphere: too many vertices for 16 bit indices!!\n");
+        throw Error("makeIndexedSphere: too many vertices for 16 bit indices!!");
+    }
+
+    const positions = new Float32Array(numVertices * 3);
+    const normals = new Float32Array(numVertices * 3);
+    const indices = new Uint16Array(iSlices * (iStacks - 1) * 6);
+
+    var v = 0;
+    function addVertex(x, y, z)
+    {
+        normals.set([x, y, z], v * 3);
+        positions.set([x * fRadius, y * fRadius, z * fRadius], v * 3);
+        v++;
+    }
+
+    // north pole, the rings between the poles, south pole
+    addVertex(0.0, 0.0, 1.0);
+    for (var i = 1; i < iStacks; i++)
+    {
+        var rho = i * VDG_PI / iStacks;
+        for (var j = 0; j < iSlices; j++)
+        {
+            var theta = j * 2.0 * VDG_PI / iSlices;
+            addVertex(-Math.sin(theta) * Math.sin(rho), Math.cos(theta) * Math.sin(rho), Math.cos(rho));
+        }
+    }
+    addVertex(0.0, 0.0, -1.0);
+
+    // vertex of ring i (0 and iStacks are the poles) at slice j (wraps around at the seam)
+    function ringIndex(i, j)
+    {
+        if (i == 0)
+            return 0;
+        if (i == iStacks)
+            return numVertices - 1;
+        return 1 + (i - 1) * iSlices + (j % iSlices);
+    }
+
+    var n = 0;
+    for (var i = 0; i < iStacks; i++)
+    {
+        for (var j = 0; j < iSlices; j++)
+        {
+            if (i != 0)
+            {
+                indices.set([ringIndex(i, j), ringIndex(i + 1, j), ringIndex(i, j + 1)], n);
+                n += 3;
+            }
+            if (i != iStacks - 1)
+            {
+                indices.set([ringIndex(i + 1, j), ringIndex(i + 1, j + 1), ringIndex(i, j + 1)], n);
+                n += 3;
+            }
+        }
+    }
+
+    return { positions: positions, normals: normals, indices: indices };
+}
