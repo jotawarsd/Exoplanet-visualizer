@@ -72,6 +72,7 @@ skybox → planet → atmosphere(+clouds) → star → star-glow → text.
 | `estimator/atmosphere.py`                  | Atmo presence (escape-velocity test) + Teq palette        |
 | `estimator/surface.py`                     | 5 climate regimes, seeded land/ice fractions, palettes; land color shifted by `pl_dens` (iron-dark vs silicate-pale) |
 | `estimator/gas.py`                         | Band palettes + rotation-driven band count + turbulence   |
+| `estimator/genome.py`                      | 40-parameter terrain genome + derived equilibrium temperature |
 | `estimator/clouds.py`                      | Cloud coverage/opacity/color/reflectivity from Teq condensation ladder (Gao 2021) + metallicity; coverage capped 0.8 |
 | `estimator/main.py`                        | Orchestrates everything → `data/planets.json`; also exports `distance_pc` (sy_dist) and `orbit_smax_au` (pl_orbsmax) |
 | `tests/test_estimator.py`                  | 30 unit tests on synthetic planets, all passing           |
@@ -113,6 +114,10 @@ skybox → planet → atmosphere(+clouds) → star → star-glow → text.
    An MLP would just memorize our hand-authored heuristics with worse
    interpretability. Revisit only if we ever get a labeled reference set
    (e.g., NASA "Exoplanet Travel Bureau" posters annotated).
+
+   For terrain variety, hand-written archetype blending was chosen over ML
+   (see "Terrain genome"); the `genome` block in `planets.json` is the
+   interface a model could fill later.
 
 2. **Heuristics + procedural variation.** Each visualization parameter has
    either a direct physical mapping (Teff → blackbody color), a class-based
@@ -280,6 +285,59 @@ struct MyUniformData {
 them keep identical std140 offsets. `starModelMatrix` + cloud vec4s are only
 declared by the shaders that use them (star/glow/atmosphere). Buffer size is
 `sizeof(MyUniformData)`, so growing the struct auto-grows the buffer + range.
+
+---
+
+## Terrain genome (`pipeline/estimator/genome.py`)
+
+Every planet with a surface (terrestrial, unknown) gets 40 terrain parameters;
+gas giants get `"genome": null`. No ML.
+
+```json
+"genome": {"version": 1, "archetype": "desert", "atmosphere_factor": 0.0,
+           "weights": {"airless_rock": 0.0, "desert": 0.0, ...},
+           "params": [40 numbers, 4 significant digits]}
+```
+
+The top-level `genome_params` list names the `params` entries. Their order is
+`genome.PARAM_NAMES`, uploaded as ten vec4s:
+
+| vec4 | x | y | z | w |
+|------|---|---|---|---|
+| 0 | continent_scale | continent_octaves | continent_gain | continent_lacunarity |
+| 1 | warp_strength | warp_scale | ridge_strength | ridge_scale |
+| 2 | ridge_sharpness | mountain_coverage | height_contrast | bump_strength |
+| 3 | crater_density | crater_scale | crater_depth | crater_erosion |
+| 4 | dune_strength | dune_scale | flow_direction (rad) | flow_stretch |
+| 5 | crack_amount | crack_scale | crack_width | crack_emission (0..4) |
+| 6 | crack_color_r | crack_color_g | crack_color_b | volcanism |
+| 7 | liquid_level | liquid_type | liquid_roughness | liquid_scatter |
+| 8 | liquid_deep_r | liquid_deep_g | liquid_deep_b | shoreline_width |
+| 9 | ice_coverage | ice_edge_noise | snow_line | detail_strength |
+
+- Ranges are in `genome._TABLE`; colours are linear RGB.
+- `liquid_type`: 0 none, 1 water, 2 lava, 3 cold hydrocarbon (never blended).
+  `liquid_level` / `ice_coverage` are derived from `surface.land_fraction` /
+  `ice_fraction` (rule in the module docstring). `snow_line`: 0 = snow
+  everywhere, 1 = none.
+- Archetypes: airless_rock, desert, temperate, ocean, ice, lava. Weights are
+  smooth in temperature, atmosphere, density, size and a seeded roll, and sum
+  to 1.
+- `atmosphere_factor` (0..1) is the atmosphere strength used in the weights.
+  Lightly bound, strongly irradiated planets (mostly around red dwarfs) get a
+  low value even when `atmosphere.present` is true; the `atmosphere` and
+  `clouds` blocks are not changed. A later renderer phase is to fade them by
+  this factor.
+- Seed: SHA-1 of `name + ":genome"`, separate from the surface/cloud streams.
+
+**Derived temperature.** When `pl_eqt` is missing, `equilibrium_temperature`
+derives it (`255 K * S^0.25`, S from `pl_insol`, else luminosity and orbit).
+All estimators use the same value. `provenance.teq_K` / `teq_source`
+("measured", "derived", "default") record it; `teq_K` is null for "default",
+where each estimator keeps its own fallback (the genome uses 288 K).
+
+`estimator.main` keeps the planet order of the existing `planets.json`, because
+its first entries were arranged by hand.
 
 ---
 
